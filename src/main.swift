@@ -119,8 +119,14 @@ struct DashboardView: View {
     private var maxApp: Int { topApps.first?.1 ?? 1 }
     private var maxHistory: Int { max(model.history.map(\.chars).max() ?? 0, 1) }
 
+    private var panelHeight: CGFloat {
+        let available = (NSScreen.main?.visibleFrame.height ?? 900) - 120
+        return min(560, max(400, available))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 9) {
             // 标题栏
             HStack {
                 Text("今日打字")
@@ -138,7 +144,7 @@ struct DashboardView: View {
             // 主数字
             HStack(alignment: .bottom, spacing: 6) {
                 Text("\(model.stats.chars)")
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
                     .foregroundColor(.tcPrimary)
                     .monospacedDigit()
                 Text("字")
@@ -183,7 +189,7 @@ struct DashboardView: View {
                         Spacer()
                     }
                 }
-                .padding(12)
+                .padding(10)
                 .background(Color.tcSoft)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.tcBorder, lineWidth: 1))
                 .cornerRadius(8)
@@ -199,7 +205,7 @@ struct DashboardView: View {
                         VStack(spacing: 2) {
                             Rectangle()
                                 .fill(h == Calendar.current.component(.hour, from: Date()) ? Color.tcPrimary : Color.tcHighlight)
-                                .frame(width: 10, height: max(2, ratio * 44))
+                                .frame(width: 10, height: max(2, ratio * 34))
                                 .cornerRadius(2)
                             Text(h % 4 == 0 ? "\(h)" : "")
                                 .font(.system(size: 8))
@@ -210,7 +216,7 @@ struct DashboardView: View {
                         .frame(width: 12)
                     }
                 }
-                .frame(height: 58)
+                .frame(height: 46)
             }
 
             // 应用排行
@@ -264,7 +270,7 @@ struct DashboardView: View {
                                 .foregroundColor(.tcMuted)
                             RoundedRectangle(cornerRadius: 3)
                                 .fill(key == model.stats.date ? Color.tcPrimary : Color.tcHighlight)
-                                .frame(width: 28, height: max(3, CGFloat(v) / CGFloat(maxHistory) * 28))
+                                .frame(width: 28, height: max(3, CGFloat(v) / CGFloat(maxHistory) * 22))
                             Text(String(key.suffix(5)))
                                 .font(.system(size: 8.5))
                                 .foregroundColor(.tcMuted)
@@ -272,7 +278,7 @@ struct DashboardView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(height: 52)
+                .frame(height: 44)
             }
 
             Divider().background(Color.tcLine)
@@ -290,9 +296,12 @@ struct DashboardView: View {
             Text("口径：统计非空白字符，自动忽略拼音中间态与粘贴内容。")
                 .font(.system(size: 10))
                 .foregroundColor(.tcMuted)
+            }
+            .padding(12)
+            .frame(width: 352)
         }
-        .padding(14)
         .frame(width: 352)
+        .frame(maxHeight: panelHeight)
         .background(Color.tcPage)
     }
 
@@ -313,7 +322,7 @@ struct DashboardView: View {
                 .foregroundColor(.tcMuted)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
         .background(Color.white)
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.tcLine, lineWidth: 1))
         .cornerRadius(7)
