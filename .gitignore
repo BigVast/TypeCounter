@@ -1,6 +1,7 @@
 # 构建产物（用 build.sh 本地重新生成）
 TypeCounter.app/
 *.dmg
+!dist/TypeCounter.dmg
 build/
 .DS_Store
 *.xcuserstate

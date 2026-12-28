@@ -45,5 +45,8 @@ ditto "$APP" "$STAGING/TypeCounter.app"
 ln -s /Applications "$STAGING/Applications"
 hdiutil create -volname "TypeCounter" -srcfolder "$STAGING" -ov -format UDZO "$ROOT/TypeCounter.dmg"
 
+mkdir -p "$ROOT/dist"
+cp "$ROOT/TypeCounter.dmg" "$ROOT/dist/TypeCounter.dmg"
+
 echo "Built: $APP"
 echo "Built: $ROOT/TypeCounter.dmg"
