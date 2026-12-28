@@ -117,7 +117,7 @@ struct DashboardView: View {
         model.stats.appChars.sorted { $0.value > $1.value }.prefix(5).map { ($0.key, $0.value) }
     }
     private var maxApp: Int { topApps.first?.1 ?? 1 }
-    private var maxHistory: Int { model.history.map(\.chars).max() ?? 1 }
+    private var maxHistory: Int { max(model.history.map(\.chars).max() ?? 0, 1) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -192,7 +192,7 @@ struct DashboardView: View {
             // 小时分布
             VStack(alignment: .leading, spacing: 6) {
                 sectionTitle("按小时分布")
-                HStack(alignment: .bottom, spacing: 3) {
+                HStack(alignment: .bottom, spacing: 1) {
                     ForEach(0..<24, id: \.self) { h in
                         let v = model.stats.hourly[h]
                         let ratio = CGFloat(v) / CGFloat(maxHour)
@@ -202,10 +202,12 @@ struct DashboardView: View {
                                 .frame(width: 10, height: max(2, ratio * 44))
                                 .cornerRadius(2)
                             Text(h % 4 == 0 ? "\(h)" : "")
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 8))
                                 .foregroundColor(.tcMuted)
-                                .frame(width: 10)
+                                .lineLimit(1)
+                                .frame(width: 12)
                         }
+                        .frame(width: 12)
                     }
                 }
                 .frame(height: 58)
@@ -228,14 +230,12 @@ struct DashboardView: View {
                                 .lineLimit(1)
                                 .frame(width: 96, alignment: .leading)
                             GeometryReader { g in
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(Color.tcHighlight)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 3)
-                                            .fill(Color.tcPrimary)
-                                            .frame(width: max(4, g.size.width * CGFloat(count) / CGFloat(maxApp)),
-                                                   alignment: .leading)
-                                    )
+                                ZStack(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 3).fill(Color.tcHighlight)
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .fill(Color.tcPrimary)
+                                        .frame(width: max(4, g.size.width * CGFloat(count) / CGFloat(maxApp)))
+                                }
                             }
                             .frame(height: 7)
                             Text("\(count)")
@@ -251,16 +251,21 @@ struct DashboardView: View {
             // 近 7 天
             VStack(alignment: .leading, spacing: 6) {
                 sectionTitle("近 7 天")
+                let counts = Dictionary(uniqueKeysWithValues: model.history.map { ($0.date, $0.chars) })
+                let days = (0..<7).map { i in
+                    dateKey(Calendar.current.date(byAdding: .day, value: -(6 - i), to: Date())!)
+                }
                 HStack(alignment: .bottom, spacing: 6) {
-                    ForEach(model.history.reversed(), id: \.date) { day in
+                    ForEach(days, id: \.self) { key in
+                        let v = counts[key] ?? 0
                         VStack(spacing: 2) {
-                            Text("\(day.chars)")
+                            Text(v > 0 ? "\(v)" : "")
                                 .font(.system(size: 9, design: .monospaced))
                                 .foregroundColor(.tcMuted)
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(day.date == model.stats.date ? Color.tcPrimary : Color.tcHighlight)
-                                .frame(height: max(3, CGFloat(day.chars) / CGFloat(maxHistory) * 28))
-                            Text(String(day.date.suffix(5)))
+                                .fill(key == model.stats.date ? Color.tcPrimary : Color.tcHighlight)
+                                .frame(width: 28, height: max(3, CGFloat(v) / CGFloat(maxHistory) * 28))
+                            Text(String(key.suffix(5)))
                                 .font(.system(size: 8.5))
                                 .foregroundColor(.tcMuted)
                         }
