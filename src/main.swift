@@ -361,22 +361,35 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refreshTitle()
         }
-        if !monitor.trusted {
+        let fromDMG = Bundle.main.bundlePath.hasPrefix("/Volumes/")
+        if !monitor.trusted || fromDMG {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                self?.showPermissionAlert()
+                self?.showPermissionAlert(fromDMG: fromDMG)
             }
         }
     }
 
-    private func showPermissionAlert() {
+    private func showPermissionAlert(fromDMG: Bool) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "TypeCounter 需要辅助功能权限"
-        alert.informativeText = "用于统计全系统打字字数。请到「系统设置 → 隐私与安全性 → 辅助功能」勾选 TypeCounter，然后点面板里的「重新检测」。数据只保存在本机。"
-        alert.addButton(withTitle: "前往授权")
+        if fromDMG {
+            alert.messageText = "请先把 TypeCounter 拖到「应用程序」"
+            alert.informativeText = "从 dmg 挂载目录直接运行，每次挂载路径都会变（TypeCounter / TypeCounter 1 / TypeCounter 2…），macOS 的辅助功能授权会随之失效。请退出当前程序，把 App 拖进 /Applications 后再打开并授权一次。"
+            alert.addButton(withTitle: "打开应用程序文件夹")
+        } else {
+            alert.messageText = "TypeCounter 需要辅助功能权限"
+            alert.informativeText = "用于统计全系统打字字数。请到「系统设置 → 隐私与安全性 → 辅助功能」勾选 TypeCounter，然后点面板里的「重新检测」。数据只保存在本机。"
+            alert.addButton(withTitle: "前往授权")
+        }
         alert.addButton(withTitle: "稍后")
         alert.alertStyle = .informational
-        if alert.runModal() == .alertFirstButtonReturn { model.requestAccess() }
+        if alert.runModal() == .alertFirstButtonReturn {
+            if fromDMG {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
+            } else {
+                model.requestAccess()
+            }
+        }
     }
 
     @objc private func togglePopover() {
