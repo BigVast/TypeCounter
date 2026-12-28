@@ -339,6 +339,12 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         self.model = DashboardModel(store: store, monitor: monitor)
         super.init()
         if let button = statusItem.button {
+            if let iconPath = Bundle.main.path(forResource: "AppIcon", ofType: "icns"),
+               let icon = NSImage(contentsOfFile: iconPath) {
+                icon.size = NSSize(width: 16, height: 16)
+                button.image = icon
+                button.imagePosition = .imageLeading
+            }
             button.action = #selector(togglePopover)
             button.target = self
             button.toolTip = "TypeCounter · 今日打字统计"

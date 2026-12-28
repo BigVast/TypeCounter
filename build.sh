@@ -13,6 +13,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleDisplayName</key><string>打字字数统计</string>
     <key>CFBundleIdentifier</key><string>com.kyle.typecounter</string>
     <key>CFBundleExecutable</key><string>TypeCounter</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -21,6 +22,12 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+
+# 生成 AppIcon.icns
+mkdir -p "$APP/Contents/Resources" "$ROOT/build"
+swiftc -O -swift-version 5 -framework AppKit "$ROOT/scripts/make_icon.swift" -o "$ROOT/build/make_icon"
+"$ROOT/build/make_icon" "$ROOT/build/AppIcon.iconset"
+iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$ROOT/build/AppIcon.iconset"
 
 swiftc -O -swift-version 5 \
   -framework AppKit -framework SwiftUI -framework ApplicationServices \
