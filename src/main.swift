@@ -15,11 +15,19 @@ private extension Color {
     static let tcMuted = Color(red: 118/255, green: 114/255, blue: 122/255)
 }
 
+enum PanelTab: String {
+    case today = "今日"
+    case week = "本周"
+}
+
 final class DashboardModel: ObservableObject {
     @Published var stats: DayStats
     @Published var cpm: Int = 0
     @Published var trusted: Bool
     @Published var history: [DayStats] = []
+    @Published var week: WeekStats = WeekStats()
+    @Published var weekOffset: Int = 0
+    @Published var tab: PanelTab = .today
     @Published var launchAtLogin: Bool
     let monitor: InputMonitor
 
@@ -32,6 +40,7 @@ final class DashboardModel: ObservableObject {
         self.trusted = monitor.trusted
         self.launchAtLogin = FileManager.default.fileExists(atPath: Self.agentPath.path)
         self.history = store.historyDays()
+        self.week = store.weekStats()
         monitor.onDataChange = { [weak self] in self?.refresh() }
         monitor.onPermissionChange = { [weak self] t in
             self?.trusted = t
@@ -43,6 +52,14 @@ final class DashboardModel: ObservableObject {
         stats = monitor.store.today
         cpm = monitor.store.charsPerMinute
         history = monitor.store.historyDays(limit: 7)
+        week = monitor.store.weekStats(weekOffset: weekOffset)
+    }
+
+    func shiftWeek(_ delta: Int) {
+        let next = min(0, weekOffset + delta)
+        guard next != weekOffset else { return }
+        weekOffset = next
+        refresh()
     }
 
     func requestAccess() {
@@ -110,14 +127,22 @@ final class DashboardModel: ObservableObject {
 struct DashboardView: View {
     @ObservedObject var model: DashboardModel
 
-    private var maxHour: Int {
-        max(model.stats.hourly.max() ?? 1, 1)
-    }
+    private var isWeek: Bool { model.tab == .week }
+    private var mainChars: Int { isWeek ? model.week.chars : model.stats.chars }
+    private var maxHour: Int { max(model.stats.hourly.max() ?? 1, 1) }
     private var topApps: [(String, Int)] {
-        model.stats.appChars.sorted { $0.value > $1.value }.prefix(5).map { ($0.key, $0.value) }
+        let source = isWeek ? model.week.appChars : model.stats.appChars
+        return source.sorted { $0.value > $1.value }.prefix(5).map { ($0.key, $0.value) }
     }
     private var maxApp: Int { topApps.first?.1 ?? 1 }
     private var maxHistory: Int { max(model.history.map(\.chars).max() ?? 0, 1) }
+    private var maxWeekDay: Int { max(model.week.daily.max() ?? 0, 1) }
+    private var todayWeekIndex: Int? {
+        guard model.weekOffset == 0 else { return nil }
+        let wd = Calendar.current.component(.weekday, from: Date())
+        return wd == 1 ? 6 : wd - 2
+    }
+    private var weekLabels: [String] { ["一", "二", "三", "四", "五", "六", "日"] }
 
     private var panelHeight: CGFloat {
         let available = (NSScreen.main?.visibleFrame.height ?? 900) - 120
@@ -127,15 +152,22 @@ struct DashboardView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 9) {
-            // 标题栏
-            HStack {
-                Text("今日打字")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.tcPrimary)
+            // 今日 / 本周 切换栏
+            HStack(spacing: 5) {
+                tabButton("今日", active: !isWeek) { model.tab = .today }
+                tabButton("本周", active: isWeek) { model.tab = .week }
                 Spacer()
-                Text(model.stats.date)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.tcMuted)
+                if isWeek {
+                    navButton("‹", enabled: model.weekOffset < 0) { model.shiftWeek(-1) }
+                    Text(model.week.rangeLabel)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.tcMuted)
+                    navButton("›", enabled: model.weekOffset < 0) { model.shiftWeek(1) }
+                } else {
+                    Text(model.stats.date)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.tcMuted)
+                }
                 Circle()
                     .fill(model.trusted ? Color(red: 0.18, green: 0.62, blue: 0.34) : Color(red: 0.85, green: 0.35, blue: 0.25))
                     .frame(width: 7, height: 7)
@@ -143,7 +175,7 @@ struct DashboardView: View {
 
             // 主数字
             HStack(alignment: .bottom, spacing: 6) {
-                Text("\(model.stats.chars)")
+                Text("\(mainChars)")
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .foregroundColor(.tcPrimary)
                     .monospacedDigit()
@@ -153,12 +185,21 @@ struct DashboardView: View {
                     .padding(.bottom, 5)
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(model.cpm) 字/分")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.tcPrimary)
-                    Text("近 60 秒速率")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.tcMuted)
+                    if isWeek {
+                        Text("日均 \(model.week.dailyAvg) 字")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.tcPrimary)
+                        Text("已记录 \(model.week.activeDays) 天")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.tcMuted)
+                    } else {
+                        Text("\(model.cpm) 字/分")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.tcPrimary)
+                        Text("近 60 秒速率")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.tcMuted)
+                    }
                 }
                 .padding(.bottom, 5)
             }
@@ -166,9 +207,9 @@ struct DashboardView: View {
 
             // 三指标
             HStack(spacing: 8) {
-                metric("按键", value: "\(model.stats.keystrokes)")
-                metric("退格", value: "\(model.stats.backspaces)")
-                metric("回车", value: "\(model.stats.returns)")
+                metric("按键", value: "\(isWeek ? model.week.keystrokes : model.stats.keystrokes)")
+                metric("退格", value: "\(isWeek ? model.week.backspaces : model.stats.backspaces)")
+                metric("回车", value: "\(isWeek ? model.week.returns : model.stats.returns)")
             }
 
             // 权限引导
@@ -195,90 +236,13 @@ struct DashboardView: View {
                 .cornerRadius(8)
             }
 
-            // 小时分布
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("按小时分布")
-                HStack(alignment: .bottom, spacing: 1) {
-                    ForEach(0..<24, id: \.self) { h in
-                        let v = model.stats.hourly[h]
-                        let ratio = CGFloat(v) / CGFloat(maxHour)
-                        VStack(spacing: 2) {
-                            Rectangle()
-                                .fill(h == Calendar.current.component(.hour, from: Date()) ? Color.tcPrimary : Color.tcHighlight)
-                                .frame(width: 10, height: max(2, ratio * 34))
-                                .cornerRadius(2)
-                            Text(h % 4 == 0 ? "\(h)" : "")
-                                .font(.system(size: 8))
-                                .foregroundColor(.tcMuted)
-                                .lineLimit(1)
-                                .frame(width: 12)
-                        }
-                        .frame(width: 12)
-                    }
-                }
-                .frame(height: 46)
-            }
-
-            // 应用排行
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("应用排行")
-                if topApps.isEmpty {
-                    Text("暂无输入记录")
-                        .font(.system(size: 12))
-                        .foregroundColor(.tcMuted)
-                        .padding(.vertical, 6)
-                } else {
-                    ForEach(topApps, id: \.0) { name, count in
-                        HStack(spacing: 8) {
-                            Text(name)
-                                .font(.system(size: 12))
-                                .foregroundColor(.tcText)
-                                .lineLimit(1)
-                                .frame(width: 96, alignment: .leading)
-                            GeometryReader { g in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 3).fill(Color.tcHighlight)
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(Color.tcPrimary)
-                                        .frame(width: max(4, g.size.width * CGFloat(count) / CGFloat(maxApp)))
-                                }
-                            }
-                            .frame(height: 7)
-                            Text("\(count)")
-                                .font(.system(size: 11.5, design: .monospaced))
-                                .foregroundColor(.tcPrimary)
-                                .frame(width: 38, alignment: .trailing)
-                        }
-                        .frame(height: 16)
-                    }
-                }
-            }
-
-            // 近 7 天
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("近 7 天")
-                let counts = Dictionary(uniqueKeysWithValues: model.history.map { ($0.date, $0.chars) })
-                let days = (0..<7).map { i in
-                    dateKey(Calendar.current.date(byAdding: .day, value: -(6 - i), to: Date())!)
-                }
-                HStack(alignment: .bottom, spacing: 6) {
-                    ForEach(days, id: \.self) { key in
-                        let v = counts[key] ?? 0
-                        VStack(spacing: 2) {
-                            Text(v > 0 ? "\(v)" : "")
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundColor(.tcMuted)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(key == model.stats.date ? Color.tcPrimary : Color.tcHighlight)
-                                .frame(width: 28, height: max(3, CGFloat(v) / CGFloat(maxHistory) * 22))
-                            Text(String(key.suffix(5)))
-                                .font(.system(size: 8.5))
-                                .foregroundColor(.tcMuted)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .frame(height: 44)
+            if isWeek {
+                weekSection
+                appRankingSection
+            } else {
+                hourSection
+                appRankingSection
+                historySection
             }
 
             Divider().background(Color.tcLine)
@@ -288,12 +252,14 @@ struct DashboardView: View {
                 Spacer()
                 Button(model.launchAtLogin ? "自启 ✓" : "开机自启") { model.toggleLaunchAtLogin() }
                     .buttonStyle(TertiaryButtonStyle(strong: model.launchAtLogin))
-                Button("重置") { model.resetToday() }
-                    .buttonStyle(TertiaryButtonStyle())
+                if !isWeek {
+                    Button("重置") { model.resetToday() }
+                        .buttonStyle(TertiaryButtonStyle())
+                }
                 Button("退出") { model.quit() }
                     .buttonStyle(TertiaryButtonStyle())
             }
-            Text("口径：统计非空白字符，自动忽略拼音中间态与粘贴内容。")
+            Text("口径：统计非空白字符，自动忽略拼音中间态与粘贴内容；周统计按周一至周日汇总。")
                 .font(.system(size: 10))
                 .foregroundColor(.tcMuted)
             }
@@ -303,6 +269,157 @@ struct DashboardView: View {
         .frame(width: 352)
         .frame(maxHeight: panelHeight)
         .background(Color.tcPage)
+    }
+
+    private var hourSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("按小时分布")
+            HStack(alignment: .bottom, spacing: 1) {
+                ForEach(0..<24, id: \.self) { h in
+                    let v = model.stats.hourly[h]
+                    let ratio = CGFloat(v) / CGFloat(maxHour)
+                    VStack(spacing: 2) {
+                        Rectangle()
+                            .fill(h == Calendar.current.component(.hour, from: Date()) ? Color.tcPrimary : Color.tcHighlight)
+                            .frame(width: 10, height: max(2, ratio * 34))
+                            .cornerRadius(2)
+                        Text(h % 4 == 0 ? "\(h)" : "")
+                            .font(.system(size: 8))
+                            .foregroundColor(.tcMuted)
+                            .lineLimit(1)
+                            .frame(width: 12)
+                    }
+                    .frame(width: 12)
+                }
+            }
+            .frame(height: 46)
+        }
+    }
+
+    private var weekSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle(model.weekOffset == 0 ? "本周每日" : "每日 · \(model.week.rangeLabel)")
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(0..<7, id: \.self) { i in
+                    let v = model.week.daily[i]
+                    let isFuture = todayWeekIndex.map { i > $0 } ?? false
+                    let isToday = todayWeekIndex == i
+                    VStack(spacing: 2) {
+                        Text(v > 0 ? "\(v)" : "")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(.tcMuted)
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(isFuture ? Color.tcLine : (isToday ? Color.tcPrimary : Color.tcHighlight))
+                            .frame(width: 28, height: max(3, CGFloat(v) / CGFloat(maxWeekDay) * 24))
+                        Text(weekLabels[i])
+                            .font(.system(size: 9))
+                            .foregroundColor(.tcMuted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 44)
+            if model.weekOffset == 0 && model.week.lastWeekSamePeriod > 0 {
+                let diff = model.week.chars - model.week.lastWeekSamePeriod
+                let pct = diff * 100 / model.week.lastWeekSamePeriod
+                HStack(spacing: 4) {
+                    Text("上周同期 \(model.week.lastWeekSamePeriod) 字")
+                    Text(diff >= 0 ? "+\(pct)%" : "\(pct)%")
+                        .foregroundColor(diff >= 0 ? Color.tcPrimary : Color.tcMuted)
+                }
+                .font(.system(size: 10.5))
+                .foregroundColor(.tcMuted)
+            }
+        }
+    }
+
+    private var appRankingSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle(isWeek ? "应用排行 · 本周" : "应用排行")
+            if topApps.isEmpty {
+                Text("暂无输入记录")
+                    .font(.system(size: 12))
+                    .foregroundColor(.tcMuted)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(topApps, id: \.0) { name, count in
+                    HStack(spacing: 8) {
+                        Text(name)
+                            .font(.system(size: 12))
+                            .foregroundColor(.tcText)
+                            .lineLimit(1)
+                            .frame(width: 96, alignment: .leading)
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 3).fill(Color.tcHighlight)
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(Color.tcPrimary)
+                                    .frame(width: max(4, g.size.width * CGFloat(count) / CGFloat(maxApp)))
+                            }
+                        }
+                        .frame(height: 7)
+                        Text("\(count)")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(.tcPrimary)
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                    .frame(height: 16)
+                }
+            }
+        }
+    }
+
+    private var historySection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("近 7 天")
+            let counts = Dictionary(uniqueKeysWithValues: model.history.map { ($0.date, $0.chars) })
+            let days = (0..<7).map { i in
+                dateKey(Calendar.current.date(byAdding: .day, value: -(6 - i), to: Date())!)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(days, id: \.self) { key in
+                    let v = counts[key] ?? 0
+                    VStack(spacing: 2) {
+                        Text(v > 0 ? "\(v)" : "")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(.tcMuted)
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(key == model.stats.date ? Color.tcPrimary : Color.tcHighlight)
+                            .frame(width: 28, height: max(3, CGFloat(v) / CGFloat(maxHistory) * 22))
+                        Text(String(key.suffix(5)))
+                            .font(.system(size: 8.5))
+                            .foregroundColor(.tcMuted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 44)
+        }
+    }
+
+    private func tabButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(active ? .white : .tcPrimary)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 4)
+                .background(active ? Color.tcPrimary : Color.tcSoft)
+                .cornerRadius(6)
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private func navButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.tcPrimary)
+                .frame(width: 14, height: 18)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
     }
 
     private func sectionTitle(_ s: String) -> some View {

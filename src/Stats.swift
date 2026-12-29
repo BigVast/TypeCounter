@@ -28,6 +28,28 @@ func dateKey(_ d: Date = Date()) -> String {
     return f.string(from: d)
 }
 
+/// 周一至周日聚合统计（按已有按天文件计算，不额外落盘）
+struct WeekStats {
+    var startKey: String = ""
+    var endKey: String = ""
+    var chars: Int = 0
+    var keystrokes: Int = 0
+    var backspaces: Int = 0
+    var returns: Int = 0
+    var daily: [Int] = Array(repeating: 0, count: 7)
+    var appChars: [String: Int] = [:]
+    var elapsedDays: Int = 1
+    var activeDays: Int = 0
+    var lastWeekSamePeriod: Int = 0
+
+    var rangeLabel: String {
+        guard !startKey.isEmpty else { return "" }
+        return "\(String(startKey.suffix(5)))–\(String(endKey.suffix(5)))"
+    }
+
+    var dailyAvg: Int { elapsedDays > 0 ? chars / elapsedDays : 0 }
+}
+
 final class StatsStore {
     private let dir: URL
     private var current: DayStats
@@ -122,6 +144,48 @@ final class StatsStore {
             }
         }
         return out
+    }
+
+    /// weekOffset: 0 = 本周，-1 = 上周，以此类推；周一为一周第一天
+    func weekStats(weekOffset: Int = 0) -> WeekStats {
+        rolloverIfNeeded()
+        let cal = Calendar.current
+        let today = Date()
+        let todayKey = dateKey(today)
+        let weekday = cal.component(.weekday, from: today)  // 1=周日, 2=周一 ... 7=周六
+        let daysFromMonday = weekday == 1 ? 6 : weekday - 2
+        let monday = cal.date(byAdding: .day, value: -(daysFromMonday - 7 * weekOffset), to: today)!
+
+        var result = WeekStats()
+        result.startKey = dateKey(monday)
+        result.endKey = dateKey(cal.date(byAdding: .day, value: 6, to: monday)!)
+        var elapsed = 0
+
+        for i in 0..<7 {
+            let key = dateKey(cal.date(byAdding: .day, value: i, to: monday)!)
+            if key > todayKey { continue }  // 未来日期不计入
+            elapsed += 1
+            let s = (key == current.date) ? current : Self.load(dir: dir, key: key)
+            guard let s else { continue }
+            result.daily[i] = s.chars
+            result.chars += s.chars
+            result.keystrokes += s.keystrokes
+            result.backspaces += s.backspaces
+            result.returns += s.returns
+            for (app, count) in s.appChars { result.appChars[app, default: 0] += count }
+            if s.chars > 0 { result.activeDays += 1 }
+        }
+        result.elapsedDays = max(1, elapsed)
+
+        // 上周同期（上周一到与今天相同的星期位置），仅本周计算环比
+        if weekOffset == 0 {
+            let lastMonday = cal.date(byAdding: .day, value: -7, to: monday)!
+            for i in 0...daysFromMonday {
+                let key = dateKey(cal.date(byAdding: .day, value: i, to: lastMonday)!)
+                if let s = Self.load(dir: dir, key: key) { result.lastWeekSamePeriod += s.chars }
+            }
+        }
+        return result
     }
 }
 
